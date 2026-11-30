@@ -1,0 +1,41 @@
+version: 2
+
+updates:
+  # NPM 의존성 관리
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Seoul"
+    open-pull-requests-limit: 5
+
+    # 특정 의존성 무시: major 업데이트 보류
+    ignore:
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "lodash"
+        update-types: ["version-update:semver-major"]
+
+    # 그룹화: 개발 의존성 묶음 처리
+    groups:
+      development-dependencies:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+
+    versioning-strategy: increase
+
+  # Docker 의존성 관리
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # GitHub Actions 워크플로우 관리
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
