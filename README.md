@@ -7,8 +7,22 @@
 |---|---|---|
 | [01](#task-01-npm-패키지-퍼블리싱) | npm 패키지를 GitHub Packages에 배포하고 버전 업데이트(1.0.0 → 1.0.1) | ✅ |
 | [02](#task-02-docker-이미지-자동-빌드) | Docker 이미지를 ghcr.io에 자동 빌드/푸시하고 로컬 실행 검증 | ✅ |
-| [03](#task-03-dependabot-설정) | Dependabot 정책(스케줄/그룹/무시) 설정, patch 자동머지 | ✅ |
+| [03](#task-03-dependabot-설정) | Dependabot 정책(스케줄/그룹/자동머지 조건) 설정, patch 자동머지 | ✅ |
 | [04](#task-04-보안-스캔-자동화) | npm audit + Snyk 보안 스캔 → Issue/리포트 자동화 → 조치 | ✅ |
+
+### 과제 요구사항 대응표
+
+| 과제 요구사항 | 수행 결과 | 위치 |
+|---|---|---|
+| npm 패키지를 GitHub Packages에 배포 | `@lee12sen/oss-week8-packages-v2` 1.0.0 로컬 퍼블리시 | [TASK 01](#task-01-npm-패키지-퍼블리싱) |
+| 버전 업데이트(1.0.0 → 1.0.1) | `npm version patch` 후 1.0.1 재배포, 다른 폴더에서 설치·동작 확인 | [TASK 01](#task-01-npm-패키지-퍼블리싱) |
+| Docker 이미지 자동 빌드/푸시 | main push 시 GitHub Actions가 ghcr.io로 빌드/푸시 | [TASK 02](#task-02-docker-이미지-자동-빌드) |
+| 로컬 실행 검증 | ghcr.io 이미지를 `docker run` / `docker compose`로 실행해 `/health` 응답 확인 | [TASK 02](#task-02-docker-이미지-자동-빌드) |
+| Dependabot 정책: **스케줄** | npm 매주 월요일 09:00 KST, docker·github-actions 매주 | [TASK 03](#의존성-업데이트-정책) |
+| Dependabot 정책: **그룹** | 개발 의존성 minor/patch를 PR 하나로 묶음 (실제 그룹 PR #6) | [TASK 03](#의존성-업데이트-정책) |
+| Dependabot 정책: **자동머지 조건** | Dependabot PR + patch 업데이트 + CI `test` 통과 → 자동 squash 머지 (실제 PR #8) | [TASK 03](#자동머지-조건) |
+| npm audit / Snyk 보안 스캔 | CI에서 npm audit + Snyk 실행, 결과를 Security 탭에 업로드 | [TASK 04](#task-04-보안-스캔-자동화) |
+| 결과를 **이슈 또는 리포트로 자동화** | 리포트(Actions Summary + Artifact)와 Issue 자동 생성·갱신·종료 (실제 Issue #10) | [TASK 04](#결과-탐지--리포트--조치--자동-종료) |
 
 > 증빙은 공개 링크(PR, Issue, Actions 실행 기록, 코드)를 우선 사용했고, 외부에서 볼 수 없는 화면(로컬 터미널, Private 패키지, 저장소 설정, Security 탭)만 스크린샷으로 첨부했습니다.
 
@@ -127,16 +141,27 @@ npm 패키지는 Private이라 외부에서 페이지를 열 수 없어서 스�
 | 정책 | 설정 |
 |---|---|
 | 대상 | npm, docker, github-actions ([`dependabot.yml`](.github/dependabot.yml)) |
-| 스케줄 | 매주 월요일 09:00 (Asia/Seoul) |
+| 스케줄 | npm: 매주 월요일 09:00 (Asia/Seoul) / docker, github-actions: 매주 (`interval: weekly`) |
 | PR 개수 제한 | `open-pull-requests-limit: 5` |
 | 무시 | express, lodash의 **major** 업데이트 |
-| 그룹 | 개발 의존성의 minor/patch를 PR 하나로 묶음 |
-| **patch** | CI 통과 시 **자동 머지** ([`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml)) |
+| 그룹 | 개발 의존성(`development-dependencies`)의 minor/patch를 PR 하나로 묶음 |
+| 버전 범위 | `versioning-strategy: increase` (package.json 범위도 함께 올림) |
+| **patch** | 아래 조건을 만족하면 **자동 머지** |
 | **minor / major** | Changelog 검토 후 사람이 수동 머지 |
 
-자동머지가 "테스트 통과 후 머지"로 동작하도록 저장소를 다음과 같이 설정했습니다.
+> 그룹 대상이던 개발 의존성(nodemon)은 TASK 04의 보안 조치로 제거했습니다. 그룹 설정은 이후 추가될 개발 의존성을 위해 유지합니다.
+
+### 자동머지 조건
+
+[`dependabot-auto-merge.yml`](.github/workflows/dependabot-auto-merge.yml)이 다음 조건을 **모두** 만족할 때만 `gh pr merge --auto --squash`를 실행합니다.
+
+1. PR 작성자가 `dependabot[bot]`
+2. **patch 업데이트**: `dependabot/fetch-metadata`의 `update-type`이 `semver-patch`이거나, 이전/새 버전을 비교해 major·minor가 같고 patch만 다를 때 ([트러블슈팅 1](#1-dependabot이-patch-업데이트를-minor로-분류해-자동머지가-실행되지-않음))
+3. **필수 상태 체크 `test` 통과** ([`ci.yml`](.github/workflows/ci.yml)): `--auto`는 체크가 통과할 때까지 기다렸다가 머지
+
+이를 위해 저장소를 다음과 같이 설정했습니다.
 - **Allow auto-merge** 활성화
-- main 브랜치 보호 규칙: 필수 상태 체크 `test` ([`ci.yml`](.github/workflows/ci.yml))
+- main 브랜치 보호 규칙: 필수 상태 체크 `test`
 - Dependabot alerts / security updates 활성화
 
 ### 결과
