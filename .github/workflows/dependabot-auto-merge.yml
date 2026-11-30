@@ -14,7 +14,7 @@ jobs:
     steps:
       - name: Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
 
       # Dependabot의 update-type 분류가 실제 버전과 다를 수 있어서 버전 숫자로 직접 판정
       - name: Determine semver change
