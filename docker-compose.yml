@@ -1,0 +1,8 @@
+services:
+  app:
+    image: ghcr.io/lee12sen/oss-week8-packages-v2:latest   # GitHub Packages 이미지
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+    restart: always
