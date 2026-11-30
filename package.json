@@ -1,9 +1,11 @@
 {
   "name": "@lee12sen/oss-week8-packages-v2",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Week8 GitHub Packages 실습용 유틸리티 라이브러리",
   "main": "index.js",
-  "files": ["index.js"],
+  "files": [
+    "index.js"
+  ],
   "scripts": {
     "test": "node --test"
   },
