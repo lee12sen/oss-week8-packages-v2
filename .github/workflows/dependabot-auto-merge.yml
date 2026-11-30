@@ -16,8 +16,26 @@ jobs:
         id: metadata
         uses: dependabot/fetch-metadata@v2
 
+      # Dependabot의 update-type 분류가 실제 버전과 다를 수 있어서 버전 숫자로 직접 판정
+      - name: Determine semver change
+        id: semver
+        env:
+          PREV: ${{ steps.metadata.outputs.previous-version }}
+          NEW: ${{ steps.metadata.outputs.new-version }}
+        run: |
+          IFS=. read -r pMajor pMinor pPatch <<< "${PREV%%-*}"
+          IFS=. read -r nMajor nMinor nPatch <<< "${NEW%%-*}"
+          if [ -n "$PREV" ] && [ "$pMajor" = "$nMajor" ] && [ "$pMinor" = "$nMinor" ] && [ "$pPatch" != "$nPatch" ]; then
+            echo "is-patch=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is-patch=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "버전 변경: $PREV -> $NEW"
+
       - name: Auto-merge for patch
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        if: |
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.semver.outputs.is-patch == 'true'
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
