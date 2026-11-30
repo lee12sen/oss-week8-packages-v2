@@ -1,0 +1,94 @@
+name: Security Scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 0 * * 1'   # 매주 월요일 09:00 KST: 주간 보안 리포트 (PDF 33p Action Plan)
+  workflow_dispatch:       # Actions 탭에서 수동 실행 버튼
+
+permissions:
+  contents: read
+  issues: write            # 이슈 생성
+  security-events: write   # SARIF 업로드 → Security 탭
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+
+      # 1. NPM Audit (기본 검사)
+      - name: Run npm audit
+        run: npm audit --audit-level=moderate
+        continue-on-error: true
+
+      - name: npm audit JSON 결과 저장
+        run: npm audit --json > audit.json || true
+
+      # 2. Snyk Security (심층 검사)
+      - name: Run Snyk to check for vulnerabilities
+        uses: snyk/actions/node@master
+        continue-on-error: true
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --dev --severity-threshold=medium --json-file-output=snyk.json --sarif-file-output=snyk.sarif
+
+      # 3. 결과 업로드 → Security 탭 (Code scanning)
+      - name: Upload SARIF file
+        uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('snyk.sarif') != ''
+        with:
+          sarif_file: snyk.sarif
+
+      # 4. 리포트 생성 → Actions Summary
+      - name: 보안 리포트 생성
+        id: report
+        if: always()
+        run: node .github/scripts/security-report.js
+
+      - name: 리포트 파일 보관 (Artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report
+          path: |
+            security-report.md
+            audit.json
+            snyk.json
+            snyk.sarif
+          if-no-files-found: ignore
+
+      # 5. Issue 리포트 생성/갱신/종료 (PR 실행 시에는 이슈가 쌓이지 않게 제외)
+      - name: Issue 리포트 생성
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOTAL: ${{ steps.report.outputs.total }}
+        run: |
+          TITLE="[Security] 보안 스캔 리포트"
+          gh label create security --color B60205 --description "자동 보안 스캔" --force
+          NUM=$(gh issue list --label security --state open --json number,title \
+                --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n1)
+
+          if [ "${TOTAL:-0}" != "0" ]; then
+            if [ -n "$NUM" ]; then
+              gh issue comment "$NUM" --body-file security-report.md
+              echo "기존 이슈 #$NUM 에 최신 리포트 추가"
+            else
+              gh issue create --title "$TITLE" --label security --body-file security-report.md
+              echo "새 이슈 생성"
+            fi
+          elif [ -n "$NUM" ]; then
+            gh issue close "$NUM" --comment "✅ 최신 스캔에서 취약점이 발견되지 않아 자동으로 닫습니다."
+            echo "이슈 #$NUM 종료"
+          else
+            echo "취약점 없음, 처리할 이슈 없음"
+          fi

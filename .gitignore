@@ -1,1 +1,6 @@
 node_modules/
+audit-report.json
+audit.json
+snyk.json
+snyk.sarif
+security-report.md
